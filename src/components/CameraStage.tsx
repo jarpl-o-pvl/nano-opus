@@ -26,7 +26,7 @@ function TelemetryPanel({ snapshot }: { snapshot: Snapshot }) {
     <aside className="telemetry" aria-label="Pen Motion Reader telemetry">
       <div className="tele-head">
         <h1 className="tele-title">
-          PEN MOTION
+          PEN MOTION{' '}
           <br />
           READER
         </h1>

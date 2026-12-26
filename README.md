@@ -280,13 +280,38 @@ artifact upload on every push to `main`.
    Press **STOP**, then **START** again. Press **RESET** and confirm everything clears.
 10. Repeat on a phone/narrow window: the layout must stack and remain readable.
 
-### What is verified vs. what depends on your hardware
+### Test results
 
-- TypeScript, the production build, asset checksum verification, model loading and the
-  deployed static site can be checked automatically. The repository's CI runs those.
-- Hand, pen, contact and handwriting accuracy are camera- and lighting-dependent and
-  require a physical camera. Run the manual test above on the device you plan to use.
-  The project does not include a recorded video or fake camera source.
+The deployed GitHub Pages build was exercised in a headless browser during development:
+
+- **Load and models:** the page, styles, fonts, `hand_landmarker.task`, `char_cnn.onnx`
+  and the pinned runtime files returned HTTP 200; the AI chip reached `AI READY` with no
+  console errors.
+- **Camera error path:** with no camera device, START showed "Camera unavailable — No
+  camera was found" with RETRY CAMERA, and the rest of the page stayed usable.
+- **MediaPipe and tracking:** a test-only synthetic camera stream playing a still photo
+  of a hand holding a blue pen produced a 21-point skeleton, a tip reticle,
+  `HAND DETECTED`, `CONTACT: DOWN`, and live TIME, SPEED, LIFT, TIP X, TIP Y, TILT and
+  AZIMUTH values. (The pen body was not isolated, so the documented landmark fallback
+  drew the reticle and dashed axis.)
+- **End-to-end single character:** moving that test stream along one continuous
+  L-shaped path (down, then right) produced one stroke, one character `#01`, a real
+  model result of `L 97%` with alternatives `l 1%` and `h 1%`, the blue “L” on the decoded
+  paper, the recovered pen path, and populated lift, tip-speed and hand-motion graphs.
+  This ran through the deployed production bundle with the real weights.
+- **Real model output:** a browser-side run of the same `char_cnn.onnx` weights and
+  preprocessing on line-drawn glyphs returned H 67.9%, L 97.8%, T 73.4%, X 98.3% and
+  7 80.5% (top-1), at 2–6 ms per inference.
+- **Controls:** PAUSE (label changes to RESUME, processing holds), RESUME, STOP (returns
+  to idle and releases camera tracks) and RESET (clears counters) were exercised.
+
+Not verified here: a physical webcam feed, a human hand writing “Hello” in real time,
+multi-stroke timing at normal frame rates, lighting variations, and FPS on real GPU
+hardware. The headless cloud browser uses software rendering and ran hand tracking at
+about 3 fps; that number is not representative of a desktop or phone with a working GPU.
+Run the manual camera test above on the target device. The application itself contains no
+recorded video, fake camera source, demo letters or synthetic graph data; the synthetic
+stream existed only in the temporary browser test harness.
 
 ---
 
@@ -365,6 +390,7 @@ artifact upload on every push to `main`.
 │   ├── App.tsx
 │   ├── main.tsx
 │   ├── styles.css
+│   ├── styles-fixes.css              # responsive and layout refinements
 │   └── types.ts
 ├── index.html
 ├── package.json

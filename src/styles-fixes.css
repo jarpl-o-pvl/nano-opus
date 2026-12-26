@@ -1,0 +1,191 @@
+/*
+ * Layout refinements layered over styles.css and loaded after it.
+ * They fix three issues found in browser testing without touching the base theme:
+ *   1. a 1 px scrollbar inside the decoded paper while a letter is shown;
+ *   2. analytics columns growing past their fixed height and clipping the last graph;
+ *   3. tablet-width screens (1001–1120 px) falling into the cramped desktop layout.
+ */
+
+.decoded-line {
+  margin-bottom: 2px;
+}
+
+.analytics {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/*
+ * Tablets and narrow laptops: stacked page with a tall camera stage.
+ * The min-width keeps the original phone block (<= 760 px) untouched, while this
+ * block also cancels the short-viewport desktop rules that leak into 1001–1120 px.
+ */
+@media (min-width: 761px) and (max-width: 1120px) {
+  .app-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .app-main {
+    max-width: none;
+  }
+
+  .topbar {
+    height: auto;
+    min-height: 42px;
+    flex-wrap: wrap;
+    gap: 7px 10px;
+    padding: 6px 12px;
+  }
+
+  .brand {
+    flex: 1 1 auto;
+  }
+
+  .chips {
+    margin-left: 0;
+  }
+
+  .controls {
+    order: 3;
+    flex: 1 0 100%;
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+
+  .camera-select {
+    flex: 1 1 160px;
+    max-width: 260px;
+  }
+
+  .camera-select select {
+    flex: 1;
+    max-width: none;
+    width: 100%;
+  }
+
+  .stage {
+    flex: none;
+    height: clamp(380px, 56vh, 540px);
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) 224px;
+  }
+
+  /* Restore regular spacing where the desktop short-viewport rules would apply. */
+  .telemetry {
+    padding: 14px 15px 10px;
+  }
+
+  .tele-title {
+    margin: 0 0 5px;
+    font-size: 14.5px;
+  }
+
+  .tele-sub {
+    padding-bottom: 8px;
+  }
+
+  .tele-row {
+    padding: 2.5px 0;
+  }
+
+  .tele-row dd {
+    font-size: 11px;
+  }
+
+  .tele-foot {
+    display: flex;
+  }
+
+  .paper-head {
+    height: 25px;
+  }
+
+  .decoded-body {
+    min-height: 82px;
+    max-height: 108px;
+  }
+
+  .decoded-line {
+    min-height: 82px;
+    padding-top: 8px;
+    padding-bottom: 6px;
+    font-size: clamp(34px, 3.3vw, 46px);
+  }
+
+  .progress-row {
+    height: 21px;
+    padding-bottom: 5px;
+  }
+
+  .recovered-body {
+    height: 76px;
+  }
+
+  .analytics {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    grid-template-areas:
+      'current last'
+      'graphs graphs';
+    row-gap: 12px;
+    padding: 12px 18px 14px;
+    overflow: visible;
+  }
+
+  .current-col {
+    grid-area: current;
+  }
+
+  .last-col {
+    grid-area: last;
+  }
+
+  .an-head {
+    height: 17px;
+    margin-bottom: 6px;
+  }
+
+  .current-body {
+    height: 132px;
+  }
+
+  .last-body {
+    height: 116px;
+  }
+
+  .last-empty {
+    height: 112px;
+  }
+
+  .last-note {
+    margin-top: 5px;
+  }
+
+  .graphs-col {
+    grid-area: graphs;
+    height: 82px;
+    flex-direction: row;
+    gap: 24px;
+    padding: 12px 0 0 !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.075);
+    border-left: 0 !important;
+  }
+
+  .graph-block {
+    flex: 1;
+  }
+
+  .graph-plot {
+    height: 28px;
+    min-height: 28px;
+  }
+}
+
+/* Phones: a tighter camera stage keeps the telemetry and paper visible sooner. */
+@media (max-width: 760px) {
+  .stage-view {
+    height: clamp(320px, 44vh, 400px);
+  }
+}

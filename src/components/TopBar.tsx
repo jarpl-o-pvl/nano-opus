@@ -106,6 +106,26 @@ export function TopBar({ snapshot, actions }: TopBarProps) {
             ))}
           </select>
         </label>
+        <div className="lang-toggle" role="group" aria-label="Recognition alphabet">
+          <button
+            type="button"
+            className={`lang-btn${snapshot.language === 'en' ? ' is-active' : ''}`}
+            onClick={() => actions.setLanguage('en')}
+            title="Latin letters and digits"
+            aria-pressed={snapshot.language === 'en'}
+          >
+            EN
+          </button>
+          <button
+            type="button"
+            className={`lang-btn${snapshot.language === 'ru' ? ' is-active' : ''}`}
+            onClick={() => actions.setLanguage('ru')}
+            title="Русский алфавит: А–Я, Ё"
+            aria-pressed={snapshot.language === 'ru'}
+          >
+            РУ
+          </button>
+        </div>
       </div>
 
       <div className="chips" aria-live="polite">

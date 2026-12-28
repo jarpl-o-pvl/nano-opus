@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { Alternative, CharSlot, CurrentLetterView, Snapshot, Stroke } from '../types';
+import type { FormEvent, KeyboardEvent } from 'react';
+import type {
+  Alternative,
+  CharSlot,
+  CurrentLetterView,
+  EditState,
+  Snapshot,
+  Stroke,
+} from '../types';
+import { CheckIcon, CloseIcon } from './icons';
 
 const TRACE_W = 320;
 const TRACE_H = 36;
@@ -9,7 +18,8 @@ function formatPercent(probability: number): string {
   return `${Math.round(probability * 100)}%`;
 }
 
-function drawLetterTrace(canvas: HTMLCanvasElement, strokes: Stroke[]): void {
+function drawLetterTrace(canvas: HTMLCanvasElement, strokes: Stroke[], aspect: number): void {
+  const aspectX = Math.min(6, Math.max(0.2, aspect));
   const rect = canvas.getBoundingClientRect();
   const W = rect.width;
   const H = rect.height;
@@ -33,9 +43,10 @@ function drawLetterTrace(canvas: HTMLCanvasElement, strokes: Stroke[]): void {
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (const p of all) {
-    if (p.x < minX) minX = p.x;
+    const x = p.x * aspectX;
+    if (x < minX) minX = x;
     if (p.y < minY) minY = p.y;
-    if (p.x > maxX) maxX = p.x;
+    if (x > maxX) maxX = x;
     if (p.y > maxY) maxY = p.y;
   }
   const bw = maxX - minX;
@@ -57,9 +68,10 @@ function drawLetterTrace(canvas: HTMLCanvasElement, strokes: Stroke[]): void {
   ctx.shadowBlur = 6;
   ctx.shadowColor = 'rgba(0,0,0,0.45)';
 
+  // Isotropic mapping: x is scaled by the camera aspect so circles stay round.
   const mapped = strokes.map((stroke) =>
     stroke.points.map((p) => ({
-      x: W / 2 + (p.x - cx) * scale,
+      x: W / 2 + (p.x * aspectX - cx) * scale,
       y: H / 2 + (p.y - cy) * scale,
     })),
   );
@@ -116,12 +128,20 @@ function drawLetterTrace(canvas: HTMLCanvasElement, strokes: Stroke[]): void {
   ctx.fill();
 }
 
-function LetterTrace({ strokes, refresh }: { strokes: Stroke[]; refresh: unknown }) {
+function LetterTrace({
+  strokes,
+  refresh,
+  aspect,
+}: {
+  strokes: Stroke[];
+  refresh: unknown;
+  aspect: number;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
-    if (canvas) drawLetterTrace(canvas, strokes);
-  }, [strokes]);
+    if (canvas) drawLetterTrace(canvas, strokes, aspect);
+  }, [strokes, aspect]);
   const drawRef = useRef(draw);
   drawRef.current = draw;
 
@@ -180,7 +200,11 @@ function CurrentLetterColumn({ snapshot }: { snapshot: Snapshot }) {
       </div>
       <div className="current-body">
         <div className="trace-box">
-          <LetterTrace strokes={current?.strokes ?? []} refresh={snapshot} />
+          <LetterTrace
+            strokes={current?.strokes ?? []}
+            refresh={snapshot}
+            aspect={snapshot.viewportAspect}
+          />
           {glyph && (
             <span className={`trace-glyph${current?.preview ? ' is-preview' : ''}`} aria-hidden="true">
               {glyph}
@@ -205,11 +229,41 @@ function CurrentLetterColumn({ snapshot }: { snapshot: Snapshot }) {
   );
 }
 
-function LastLetterColumn({ snapshot }: { snapshot: Snapshot }) {
+interface EditProps {
+  editing: EditState | null;
+  onStartEdit: (slot: CharSlot) => void;
+  onEditValue: (value: string) => void;
+  onSaveEdit: () => void;
+  onCancelEdit: () => void;
+}
+
+function LastLetterColumn({ snapshot, ...edit }: { snapshot: Snapshot } & EditProps) {
   let last: CharSlot | null = null;
   if (snapshot.lastReadId !== null) {
     last = snapshot.slots.find((slot) => slot.id === snapshot.lastReadId) ?? null;
   }
+  const editingLast = !!last && edit.editing?.id === last.id;
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!editingLast) return;
+    const input = inputRef.current;
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }, [editingLast]);
+
+  const submitEdit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (edit.editing && edit.editing.value.trim()) edit.onSaveEdit();
+  };
+  const onEditKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      edit.onCancelEdit();
+    }
+  };
 
   return (
     <div className="an-col last-col">
@@ -217,6 +271,42 @@ function LastLetterColumn({ snapshot }: { snapshot: Snapshot }) {
         <span className="an-title">LAST LETTER READ</span>
         {last && <span className="an-index">#{String(last.ordinal).padStart(2, '0')}</span>}
       </div>
+
+      {editingLast && last && edit.editing && (
+        <form className="edit-bar last-edit" onSubmit={submitEdit} aria-label="Correct letter">
+          <span className="edit-label">EDIT #{String(last.ordinal).padStart(2, '0')}</span>
+          <input
+            ref={inputRef}
+            className="edit-input"
+            value={edit.editing.value}
+            onChange={(event) => edit.onEditValue(event.target.value)}
+            onKeyDown={onEditKeyDown}
+            maxLength={1}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            aria-label="Corrected character"
+          />
+          <button
+            type="submit"
+            className="edit-btn save"
+            disabled={!edit.editing.value.trim()}
+            title="Save correction"
+            aria-label="Save correction"
+          >
+            <CheckIcon size={13} />
+          </button>
+          <button
+            type="button"
+            className="edit-btn"
+            onClick={edit.onCancelEdit}
+            title="Cancel"
+            aria-label="Cancel correction"
+          >
+            <CloseIcon size={12} />
+          </button>
+        </form>
+      )}
 
       {!last ? (
         <div className="last-empty">
@@ -226,9 +316,15 @@ function LastLetterColumn({ snapshot }: { snapshot: Snapshot }) {
       ) : (
         <>
           <div className="last-body">
-            <div className="last-glyph" aria-label={`Last decoded letter ${last.text}`}>
+            <button
+              type="button"
+              className={`last-glyph last-glyph-btn${editingLast ? ' is-editing' : ''}`}
+              onClick={() => edit.onStartEdit(last as CharSlot)}
+              title="Recognized letter · click to correct"
+              aria-label={`Last decoded letter ${last.text}. Click to correct.`}
+            >
               {last.text}
-            </div>
+            </button>
             <div className="last-info">
               <div className="last-label">
                 {last.corrected ? 'MANUAL CORRECTION' : 'SHAPE MATCH #1'}
@@ -343,12 +439,12 @@ function MiniGraph({ label, range, data, max, color, glow }: MiniGraphProps) {
   );
 }
 
-export function Analytics({ snapshot }: { snapshot: Snapshot }) {
+export function Analytics({ snapshot, ...edit }: { snapshot: Snapshot } & EditProps) {
   const h = snapshot.history;
   return (
     <section className="analytics" aria-label="Live analytics">
       <CurrentLetterColumn snapshot={snapshot} />
-      <LastLetterColumn snapshot={snapshot} />
+      <LastLetterColumn snapshot={snapshot} {...edit} />
       <div className="an-col graphs-col">
         <MiniGraph
           label="PEN LIFT"

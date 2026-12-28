@@ -8,6 +8,7 @@ export interface ScenePen {
   bodyEnd: NormPoint;
   /** CSS pixels. */
   widthCss: number;
+  /** True only when the pen body was found in the image (not a hand guess). */
   detected: boolean;
   source: 'image' | 'landmark';
 }
@@ -216,19 +217,6 @@ function drawPenGhost(ctx: CanvasRenderingContext2D, pen: ScenePen): void {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  if (!pen.detected) {
-    // Landmark-only fallback: show the inferred pen axis as a light dashed guide.
-    ctx.strokeStyle = 'rgba(107, 211, 255, 0.62)';
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([5, 7]);
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(ex, ey);
-    ctx.stroke();
-    ctx.restore();
-    return;
-  }
-
   const half = clamp(pen.widthCss, 13, 62) / 2;
   const tipHalf = half * 0.42;
 
@@ -363,7 +351,9 @@ export function drawScene(input: SceneInput): void {
 
   if (showVideo) {
     drawInkTail(ctx, vt, strokes, activeStroke, now);
-    if (pen) drawPenGhost(ctx, pen);
+    // The blue pen highlight is drawn only when the vision detector has
+    // actually found the pen in the camera frame (source === 'image').
+    if (pen && pen.detected && pen.source === 'image') drawPenGhost(ctx, pen);
     if (handCss) drawSkeleton(ctx, handCss);
     if (pen) drawReticle(ctx, pen.tip, contact);
   }

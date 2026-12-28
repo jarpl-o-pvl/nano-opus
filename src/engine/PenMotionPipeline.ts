@@ -4,6 +4,7 @@ import type {
   ContactState,
   CurrentLetterView,
   FrameSample,
+  HandLanguage,
   HandObservation,
   LandmarkPoint,
   NormPoint,
@@ -20,7 +21,7 @@ import { CharacterSegmenter } from './CharacterSegmenter';
 import { ContactDetector } from './ContactDetector';
 import { PAGE_HEIGHT_MM, PAGE_WIDTH_MM, PenTipTracker } from './PenTipTracker';
 import { HandDetectionEngine } from './HandDetectionEngine';
-import { MODEL_NAME, HandwritingAIEngine } from './HandwritingAIEngine';
+import { MODEL_NAMES, HandwritingAIEngine } from './HandwritingAIEngine';
 import { LiveStatistics } from './LiveStatistics';
 import { PenDetectionEngine } from './PenDetectionEngine';
 import { StrokeTracker } from './StrokeTracker';
@@ -49,8 +50,12 @@ const emptyLive = (): LiveState => ({
   penCss: null,
 });
 
-const LONG_FRAME_SIDE = 192;
+// Analysis frame size for pen/paper color segmentation. 320 px on the long side
+// keeps thin pens and neutral barrels separable while staying real-time.
+const LONG_FRAME_SIDE = 320;
 const SNAPSHOT_INTERVAL_MS = 80;
+const PEN_CONFIRM_FRAMES = 2;
+const PEN_LOST_FRAMES = 2;
 const MAX_STORED_STROKES = 600;
 
 /**
@@ -119,6 +124,9 @@ export class PenMotionPipeline {
   private smoothedHand: LandmarkPoint[] | null = null;
   private lastHandSeenAt = 0;
   private startToken = 0;
+  private penSeenFrames = 0;
+  private penMissFrames = 0;
+  private penConfirmed = false;
 
   constructor(onSnapshot: (snapshot: Snapshot) => void) {
     this.onSnapshot = onSnapshot;
@@ -134,7 +142,7 @@ export class PenMotionPipeline {
     });
     this.segmenter = new CharacterSegmenter({
       onCharacter: (job) => {
-        this.recognizer.enqueueCharacter(job.strokes, job.bbox);
+        this.recognizer.enqueueCharacter(job.strokes, job.bbox, this.viewportAspect());
       },
       onSpace: () => {
         this.recognizer.enqueueSpace();
@@ -145,7 +153,7 @@ export class PenMotionPipeline {
       if (this.finalizedStrokes.length > MAX_STORED_STROKES) {
         this.finalizedStrokes.splice(0, this.finalizedStrokes.length - MAX_STORED_STROKES);
       }
-      this.segmenter.addStroke(stroke);
+      this.segmenter.addStroke(stroke, this.viewportAspect());
       this.pathTick++;
       this.requestSnapshot(true);
     });
@@ -451,6 +459,13 @@ export class PenMotionPipeline {
     return changed;
   }
 
+  /** Switch the recognition alphabet (EN: Latin + digits, RU: Cyrillic). */
+  setLanguage(language: HandLanguage): void {
+    if (this.disposed || this.ai.language === language) return;
+    this.ai.setLanguage(language);
+    this.requestSnapshot(true);
+  }
+
   getStrokes(): Stroke[] {
     return this.finalizedStrokes;
   }
@@ -519,6 +534,11 @@ export class PenMotionPipeline {
     if (rawHand && handCss) {
       const frame = this.grabFrame(video);
       const penRaw = this.penDetector.analyze(frame, rawHand);
+      // Temporal confirmation: the pen counts as detected only after it is
+      // found in consecutive frames, and stays detected for a short grace
+      // window so the overlay does not flicker. Everything else (overlay,
+      // 'PEN DETECTED' chip) follows this confirmed state.
+      const penConfirmed = this.confirmPen(penRaw.detected);
       const handScaleNorm = Math.max(
         0.035,
         Math.hypot(rawHand[5].x - rawHand[0].x, rawHand[5].y - rawHand[0].y),
@@ -530,7 +550,7 @@ export class PenMotionPipeline {
       const anchors = [0, 5, 9, 13, 17].map((i) => handCss[i]);
       const track = this.tipTracker.update(
         {
-          detected: penRaw.detected,
+          detected: penConfirmed && penRaw.detected,
           source: penRaw.source,
           tip: rawToDisplay(penRaw.tip, vt),
           bodyStart: rawToDisplay(penRaw.bodyStart, vt),
@@ -591,6 +611,9 @@ export class PenMotionPipeline {
       this.tipTracker.update(null, now, this.cssW, this.cssH);
       this.contact.reset();
       this.strokes.onFrame({ handDetected: false, contact: 'UP', tip: null, now });
+      this.penSeenFrames = 0;
+      this.penMissFrames = 0;
+      this.penConfirmed = false;
       this.live = emptyLive();
     }
 
@@ -610,6 +633,24 @@ export class PenMotionPipeline {
 
     const processingMs = performance.now() - started;
     this.stats.markFrameComplete(performance.now(), processingMs);
+  }
+
+  private confirmPen(rawDetected: boolean): boolean {
+    if (rawDetected) {
+      this.penMissFrames = 0;
+      this.penSeenFrames++;
+      if (this.penSeenFrames >= PEN_CONFIRM_FRAMES) this.penConfirmed = true;
+    } else {
+      this.penSeenFrames = 0;
+      this.penMissFrames++;
+      if (this.penMissFrames >= PEN_LOST_FRAMES) this.penConfirmed = false;
+    }
+    return this.penConfirmed;
+  }
+
+  /** Camera viewport aspect (width / height), used to keep glyph geometry isotropic. */
+  private viewportAspect(): number {
+    return this.cssW > 0 && this.cssH > 0 ? this.cssW / this.cssH : 1.6;
   }
 
   private smoothHand(raw: LandmarkPoint[], now: number): LandmarkPoint[] {
@@ -663,6 +704,9 @@ export class PenMotionPipeline {
     this.smoothedHand = null;
     this.lastHandSeenAt = 0;
     this.handErrors = 0;
+    this.penSeenFrames = 0;
+    this.penMissFrames = 0;
+    this.penConfirmed = false;
   }
 
   private finishActiveWork(now: number): void {
@@ -689,6 +733,9 @@ export class PenMotionPipeline {
     this.smoothedHand = null;
     this.lastHandSeenAt = 0;
     this.handErrors = 0;
+    this.penSeenFrames = 0;
+    this.penMissFrames = 0;
+    this.penConfirmed = false;
     this.runtimeErrors = 0;
     this.elapsedAccum = 0;
     this.activeSince = this.running && !this.paused ? now : 0;
@@ -800,7 +847,8 @@ export class PenMotionPipeline {
       visionError: this.visionError,
       aiStatus: this.ai.status,
       aiError: this.ai.lastError,
-      modelName: MODEL_NAME,
+      language: this.ai.language,
+      modelName: MODEL_NAMES[this.ai.language],
       telemetry: {
         elapsedMs: this.elapsedMs(now),
         processingMs: this.stats.processingMs,
@@ -826,6 +874,7 @@ export class PenMotionPipeline {
       selectedDeviceId: this.selectedDeviceId,
       devices: this.devices.slice(),
       viewportRevision: this.viewportRevision,
+      viewportAspect: this.viewportAspect(),
     };
   }
 }

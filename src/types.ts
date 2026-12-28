@@ -4,6 +4,7 @@ export type TrackingStatus = 'HAND DETECTED' | 'PEN DETECTED' | 'TRACKING LOST';
 export type AiStatus = 'LOADING' | 'READY' | 'PROCESSING' | 'ERROR';
 export type VisionStatus = 'LOADING' | 'READY' | 'ERROR';
 export type SlotStatus = 'queued' | 'processing' | 'done' | 'error';
+export type HandLanguage = 'en' | 'ru';
 
 /** Normalized point in display space (0..1 on both axes). Time is ms from performance.now(). */
 export interface NormPoint {
@@ -110,6 +111,11 @@ export interface Alternative {
   rank: number;
 }
 
+export interface EditState {
+  id: number;
+  value: string;
+}
+
 export interface CharSlot {
   id: number;
   ordinal: number;
@@ -117,6 +123,8 @@ export interface CharSlot {
   isSpace: boolean;
   strokes: Stroke[];
   bbox: BBox | null;
+  /** Camera-viewport aspect (width / height) when the character was captured. */
+  aspect: number;
   status: SlotStatus;
   text: string;
   confidence: number;
@@ -183,6 +191,7 @@ export interface Snapshot {
   visionError: string | null;
   aiStatus: AiStatus;
   aiError: string | null;
+  language: HandLanguage;
   modelName: string;
   telemetry: LiveTelemetry;
   slots: CharSlot[];
@@ -195,4 +204,6 @@ export interface Snapshot {
   selectedDeviceId: string;
   devices: CameraDeviceInfo[];
   viewportRevision: number;
+  /** Current camera viewport aspect (width / height); used for isotropic glyph view. */
+  viewportAspect: number;
 }

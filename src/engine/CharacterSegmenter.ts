@@ -10,6 +10,8 @@ export interface PendingCluster {
   strokes: Stroke[];
   bbox: BBox;
   lastEndAt: number;
+  /** Camera aspect at capture time; x distances are scaled by it. */
+  aspect: number;
 }
 
 export interface SegmenterCallbacks {
@@ -39,8 +41,9 @@ export class CharacterSegmenter {
     this.callbacks = callbacks;
   }
 
-  addStroke(stroke: Stroke): void {
-    if (this.pending && this.canMerge(stroke, this.pending)) {
+  addStroke(stroke: Stroke, aspect = 1): void {
+    const aspectX = Math.min(6, Math.max(0.2, aspect));
+    if (this.pending && this.canMerge(stroke, this.pending, aspectX)) {
       this.pending.strokes.push(stroke);
       this.pending.bbox = unionBBox(this.pending.bbox, stroke.bbox);
       this.pending.lastEndAt = stroke.endedAt;
@@ -56,7 +59,8 @@ export class CharacterSegmenter {
       const sameLine =
         stroke.bbox.cy > this.lastCluster.bbox.cy - refH * 1.15 &&
         stroke.bbox.cy < this.lastCluster.bbox.cy + refH * 1.15;
-      if (sameLine && gapX > SPACE_GAP_FACTOR * refH && gapX < refH * 7) {
+      // Horizontal gaps are measured in the same isotropic unit as heights.
+      if (sameLine && gapX * aspectX > SPACE_GAP_FACTOR * refH && gapX * aspectX < refH * 7) {
         this.callbacks.onSpace();
       }
     }
@@ -65,6 +69,7 @@ export class CharacterSegmenter {
       strokes: [stroke],
       bbox: { ...stroke.bbox },
       lastEndAt: stroke.endedAt,
+      aspect: aspectX,
     };
     this.scheduleIdle();
   }
@@ -74,24 +79,27 @@ export class CharacterSegmenter {
     return Math.max(0.032, h);
   }
 
-  private canMerge(stroke: Stroke, pending: PendingCluster): boolean {
+  private canMerge(stroke: Stroke, pending: PendingCluster, aspectX: number): boolean {
     if (stroke.startedAt - pending.lastEndAt > MERGE_WINDOW_MS) return false;
     const p = pending.bbox;
     const s = stroke.bbox;
     const refH = Math.max(p.height, s.height, 0.032);
+    const k = aspectX;
 
-    // A small mark above (or inside) the pending cluster is likely an i/j dot
-    // or an accent, even with a visible vertical gap.
-    const small = s.width < refH * 0.4 && s.height < refH * 0.4;
+    // A small mark above (or inside) the pending cluster is likely an i/j dot,
+    // a breve/short mark or an accent, even with a visible vertical gap.
+    const small = s.width * k < refH * 0.4 && s.height < refH * 0.4;
     if (small) {
-      const xOverlap = s.cx >= p.minX - refH * 0.38 && s.cx <= p.maxX + refH * 0.38;
+      const xOverlap =
+        s.cx * k >= (p.minX - refH * 0.38) * k && s.cx * k <= (p.maxX + refH * 0.38) * k;
       const gapAbove = p.minY - s.maxY;
       if (xOverlap && gapAbove >= -refH * 0.3 && gapAbove <= refH * 1.1 && s.cy < p.cy) {
         return true;
       }
     }
 
-    const xGap = Math.max(s.minX - p.maxX, p.minX - s.maxX);
+    // Horizontal gaps are scaled to the same unit as vertical gaps.
+    const xGap = Math.max(s.minX - p.maxX, p.minX - s.maxX) * k;
     const yGap = Math.max(s.minY - p.maxY, p.minY - s.maxY);
     if (xGap > refH * 0.58) return false;
     if (yGap > refH * 0.72) return false;

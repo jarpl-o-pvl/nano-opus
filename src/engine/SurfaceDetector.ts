@@ -35,6 +35,30 @@ export class SurfaceDetector {
       this.maskH = height;
     }
     const mask = this.mask;
+    // Adaptive exposure: measure the bright end of the frame (paper tends to
+    // be the brightest large surface) so the mask also works in dim light.
+    const hist = new Uint32Array(256);
+    const lum = new Uint8Array(width * height);
+    for (let i = 0, p = 0; i < pixels.length; i += 4, p++) {
+      const r = pixels[i];
+      const g = pixels[i + 1];
+      const b = pixels[i + 2];
+      const l = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+      lum[p] = l;
+      hist[l]++;
+    }
+    let acc = 0;
+    const target = lum.length * 0.82;
+    let bright = 170;
+    for (let i = 0; i < 256; i++) {
+      acc += hist[i];
+      if (acc >= target) {
+        bright = i;
+        break;
+      }
+    }
+    const lumThreshold = Math.max(70, Math.min(135, bright * 0.55));
+
     for (let i = 0, p = 0; i < pixels.length; i += 4, p++) {
       const r = pixels[i];
       const g = pixels[i + 1];
@@ -43,7 +67,8 @@ export class SurfaceDetector {
       const min = Math.min(r, g, b);
       const s = max === 0 ? 0 : (max - min) / max;
       // Paper: bright, low saturation, not strongly warm (skin/wood).
-      mask[p] = max >= 105 && s <= 0.42 && max - min <= 64 && r - g <= 34 ? 1 : 0;
+      mask[p] =
+        lum[p] >= lumThreshold && s <= 0.45 && max - min <= 70 && r - g <= 40 ? 1 : 0;
     }
 
     const startY = Math.floor(height * 0.28);

@@ -16,6 +16,7 @@ export function createInitialSnapshot(): Snapshot {
     visionError: null,
     aiStatus: 'LOADING',
     aiError: null,
+    language: 'en',
     modelName: MODEL_NAME,
     telemetry: {
       elapsedMs: 0,
@@ -42,5 +43,6 @@ export function createInitialSnapshot(): Snapshot {
     selectedDeviceId: '',
     devices: [],
     viewportRevision: 0,
+    viewportAspect: 1.6,
   };
 }

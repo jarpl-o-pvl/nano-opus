@@ -87,9 +87,12 @@ export class PenTipTracker {
       return emptyTrack();
     }
 
+    const move = this.tip
+      ? Math.hypot(obs.tip.x - this.tip.x, obs.tip.y - this.tip.y)
+      : 1;
     const snap =
       !this.tip ||
-      Math.hypot(obs.tip.x - this.tip.x, obs.tip.y - this.tip.y) > 0.22 ||
+      move > 0.22 ||
       nowMs - this.prevT > 350;
 
     if (snap) {
@@ -98,8 +101,10 @@ export class PenTipTracker {
       this.bodyEnd = { ...obs.bodyEnd };
       this.width = obs.width;
     } else {
-      const tipA = 0.62;
-      const bodyA = 0.34;
+      // Adaptive smoothing: strong filtering for small jitter, faster response
+      // for real writing motion, so the tip keeps up without shaking.
+      const tipA = clamp(0.32 + move * 9, 0.3, 0.9);
+      const bodyA = 0.3;
       this.tip = {
         x: lerp(this.tip!.x, obs.tip.x, tipA),
         y: lerp(this.tip!.y, obs.tip.y, tipA),

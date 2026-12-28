@@ -29,13 +29,14 @@ export class CharacterRecognizer {
     return this.slots;
   }
 
-  enqueueCharacter(strokes: Stroke[], bbox: BBox): CharSlot {
+  enqueueCharacter(strokes: Stroke[], bbox: BBox, aspect = 1): CharSlot {
     const slot: CharSlot = {
       id: this.nextSlotId++,
       ordinal: this.nextOrdinal++,
       isSpace: false,
       strokes,
       bbox,
+      aspect,
       status: 'queued',
       text: '',
       confidence: 0,
@@ -59,6 +60,7 @@ export class CharacterRecognizer {
       isSpace: true,
       strokes: [],
       bbox: null,
+      aspect: 1,
       status: 'done',
       text: ' ',
       confidence: 0,
@@ -88,7 +90,7 @@ export class CharacterRecognizer {
       let error: unknown = null;
       const started = performance.now();
       try {
-        result = await this.ai.recognize(slot.strokes, slot.bbox);
+        result = await this.ai.recognize(slot.strokes, slot.bbox, slot.aspect);
       } catch (caught) {
         error = caught;
       }

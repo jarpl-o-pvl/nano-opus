@@ -4,12 +4,12 @@
 
 Nano Opus is a real-time pen-motion reader. It opens your camera, tracks a hand
 and a pen, follows the writing tip, reconstructs every stroke, groups strokes
-into separate characters, and recognizes each character with an open-weights
-neural network running locally in the page.
+into separate characters, and recognizes each character with open neural
+networks running locally in the page.
 
 - **Live application (GitHub Pages):** <https://jarpl-o-pvl.github.io/nano-opus/>
 - **Repository:** <https://github.com/jarpl-o-pvl/nano-opus>
-- **Model:** [`char_cnn.onnx`](https://github.com/pulbhaba/handwriting-ocr/releases/tag/v0.1.0) — EMNIST CNN, 62 classes, MIT
+- **Models:** [`char_cnn.onnx`](https://github.com/pulbhaba/handwriting-ocr/releases/tag/v0.1.0) (EMNIST CNN, 62 Latin/digit classes, MIT) and `cyr_cnn` (CoMNIST CNN, 33 Cyrillic letters, weights CC BY-SA 4.0, embedded in the bundle)
 - **Stack:** React 19, TypeScript, Vite 8, MediaPipe Tasks Vision, ONNX Runtime Web
 
 No recorded video is used in place of the camera. No letter, percentage, graph point or
@@ -26,33 +26,64 @@ interface shows `n/a`, `—` or an empty graph.
 - **Hand Detection** — MediaPipe Hand Landmarker (21 landmarks) on live video frames;
   smoothed, colored skeleton: thumb orange, index yellow, middle green, ring cyan,
   little finger pink, palm white.
-- **Pen Detection** — a separate image-processing module: HSV ink mask in a hand-centred
-  ROI, connected components, PCA axis, length/width/elongation checks and writing-tip
-  endpoint search. Neutral-colored pens fall back to the hand-derived pen axis.
-- **Pen Tip Tracking** — smoothed tip, body axis, speed, tilt, azimuth, movement
-  direction and a tracking reticle at the writing tip.
-- **Surface & Contact Detection** — a paper mask around the tip plus pinch geometry and
-  hysteresis produce `CONTACT: DOWN` / `UP`; estimated lift height is shown in millimetres.
+- **Pen Detection (multi-cue)** — a dedicated image-processing module analyzes a
+  320 px frame inside a hand-centred ROI with three independent cues: saturated ink
+  colour (green, cyan, blue, violet, magenta, red/pink), **dark neutral barrels**
+  (black, grey, dark blue, brown) that are darker than the local background, and
+  **light barrels** (silver, white, transparent) on darker surfaces. Skin-coloured
+  pixels are excluded; the background level is measured from the frame so thresholds
+  adapt to the lighting. Every connected component is checked with PCA (length,
+  elongation, width, solidity), proximity to the grip and alignment with the grip
+  axis, so unrelated elongated objects are rejected.
+- **Blue Pen Highlight Only on Real Detection** — the translucent blue pen overlay is
+  drawn **only** when the pen body was actually found in the image. It needs two
+  consecutive detections to appear and disappears as soon as the pen is no longer
+  seen. When only the hand is visible, the app shows the hand skeleton, the tip
+  reticle and `HAND DETECTED`; there is no dashed pen guide and no blue pen body.
+- **Pen Tip Tracking** — velocity-adaptive tip smoothing, body axis, speed, tilt,
+  azimuth, movement direction and a tracking reticle at the writing tip.
+- **Surface & Contact Detection** — an exposure-adaptive paper mask around the tip plus
+  pinch geometry and hysteresis produce `CONTACT: DOWN` / `UP`; estimated lift height
+  is shown in millimetres.
 - **Stroke Tracking** — contact DOWN starts a stroke, contact UP closes it; each stroke is
   emitted once.
 - **Character Segmentation** — multi-stroke letters are merged using spatial and temporal
-  proximity (cross-bar of `t`, dot of `i`, accents), with an idle delay before a character
-  is sent to recognition. Large horizontal gaps become word spaces.
-- **Per-Letter AI Recognition** — every segmented character is rasterized separately and
-  sent through the ONNX model. A FIFO queue keeps character order stable even when the
-  camera collects new strokes while inference runs.
+  proximity (cross-bar of `t`, dot of `i`/`ё`, breve of `й`, accents), with an idle
+  delay before a character is sent to recognition. Large horizontal gaps become word
+  spaces. Horizontal distances are normalized by the camera aspect so segmentation
+  behaves the same on wide and narrow screens.
+- **Per-Letter AI Recognition — two alphabets** — every segmented character is
+  rasterized separately and sent through the active model: **EN** uses `char_cnn.onnx`
+  (62 classes: `0-9`, `A-Z`, `a-z`), **RU** uses the embedded CoMNIST CNN (33 Cyrillic
+  letters `А-Я`, `Ё`). A FIFO queue keeps character order stable even when the camera
+  collects new strokes while inference runs. Switch the alphabet at any time with
+  **EN / РУ** in the top bar; the selected alphabet applies to newly recognized letters.
+- **Isotropic Glyph Geometry** — stroke points are stored in display-normalized
+  coordinates (x across the camera width, y across its height). Recognition, the
+  current-letter trace and both paper panels multiply x by the camera aspect, so a
+  round letter stays round on a wide desktop stage instead of becoming a tall narrow
+  shape. This is important for `О`, `С`, `Э`, `Ю`, `Ф`, `0`, `O`, etc.
 - **Real Confidence & Alternatives** — the top-3 probabilities come from the softmax
-  output of the model, not from a random or hard-coded table.
-- **Inline Correction** — click any decoded letter to edit it; corrected letters keep
-  their model alternatives and are marked as manually corrected.
+  output of the active model, not from a random or hard-coded table.
+- **Writing Paper Shows Real Ink, Not Letters** — the first ruled sheet is the paper the
+  person writes on: it shows only the actual pen strokes. Recognized characters are
+  **never** written on the paper. The recognized letter is shown only in the bottom
+  panels (**CURRENT LETTER** and **LAST LETTER READ**).
+- **Inline Correction in the Bottom Panel** — click the large letter in **LAST LETTER
+  READ** to edit it; corrected letters keep the model alternatives and are marked as
+  manually corrected.
 - **Recovered Pen Path** — all strokes are redrawn on ruled paper; pen-up events leave
-  visible gaps; the trace updates while writing and can be cleared.
-- **Live Analytics** — current-letter trace (color = time), last letter with top-3 bars,
-  and three live graphs from real measurements: pen lift, tip speed, hand motion.
+  visible gaps; the trace updates while writing and can be cleared. Both paper panels
+  auto-fit the written strokes with preserved aspect ratio.
+- **Live Analytics** — current-letter trace (colour = time), last letter with top-3
+  bars, and three live graphs from real measurements: pen lift, tip speed, hand motion.
 - **Responsive Layout** — desktop, laptop, tablet and phone layouts. On phones the
-  camera, telemetry, paper panels and analytics stack vertically.
+  controls wrap so the camera selector and the EN / РУ switch stay visible; camera,
+  telemetry, paper panels and analytics stack vertically.
 - **Resilient Modules** — camera errors, hand-model errors, AI-model errors and an
-  individual character error never crash the page; each has its own state and retry path.
+  individual character error never crash the page; each has its own state and retry
+  path. The Cyrillic model does not depend on ONNX Runtime, so RU recognition still
+  works if the English ONNX model fails to load.
 
 ---
 
@@ -64,25 +95,26 @@ CameraEngine (getUserMedia)
         ▼
 HandDetectionEngine (MediaPipe HandLandmarker, 21 landmarks)
         │
-        ├──────────────► PenDetectionEngine (HSV mask → components → PCA axis → tip)
+        ├──────────────► PenDetectionEngine (3 cues: colour / dark / light
+        │                   → components → PCA axis → grip alignment → tip)
         │                              │
         ▼                              ▼
-SurfaceDetector (paper mask) ──► ContactDetector (DOWN / UP, lift estimate)
+SurfaceDetector (adaptive paper mask) ──► ContactDetector (DOWN / UP, lift estimate)
         │
         ▼
-PenTipTracker (smoothing, speed, tilt, azimuth, hand motion)
+PenTipTracker (adaptive smoothing, speed, tilt, azimuth, hand motion)
         │
         ▼
-StrokeTracker (DOWN starts, UP closes) ──► CharacterSegmenter (merge / split / space)
+StrokeTracker (DOWN starts, UP closes) ──► CharacterSegmenter (aspect-aware merge / split / space)
         │
         ▼
 CharacterRecognizer (FIFO queue, ordered slots, corrections)
         │
-        ▼
-HandwritingAIEngine (28×28 raster → ONNX Runtime Web WASM → softmax top-3)
+        ├── EN ──► HandwritingAIEngine → char_cnn.onnx (ONNX Runtime Web WASM) → top-3
+        └── RU ──► HandwritingAIEngine → cyr_cnn (int8 CNN in TypeScript)     → top-3
         │
         ▼
-PenPathReconstructor + LiveStatistics + Analytics Dashboard (React / canvas / SVG)
+PenPathReconstructor (isotropic, aspect-preserved) + LiveStatistics + Analytics (React / canvas / SVG)
 ```
 
 ### Module map
@@ -97,16 +129,19 @@ PenPathReconstructor + LiveStatistics + Analytics Dashboard (React / canvas / SV
 | 6 | Contact Detection | `src/engine/ContactDetector.ts` |
 | 7 | Stroke Tracking | `src/engine/StrokeTracker.ts` |
 | 8 | Character Segmentation | `src/engine/CharacterSegmenter.ts` |
-| 9 | Handwriting AI Engine | `src/engine/HandwritingAIEngine.ts` |
-| 10 | Character Recognition queue | `src/engine/CharacterRecognizer.ts` |
-| 11 | Pen Path Reconstruction | `src/engine/PenPathReconstructor.ts` |
-| 12 | Live Statistics | `src/engine/LiveStatistics.ts` |
-| 13 | Analytics Dashboard | `src/components/Analytics.tsx` |
+| 9 | Handwriting AI Engine (EN + RU routing) | `src/engine/HandwritingAIEngine.ts` |
+| 10 | Cyrillic CNN inference (embedded int8 weights) | `src/engine/cyrillic/cyrillicModel.ts` |
+| 11 | Character Recognition queue | `src/engine/CharacterRecognizer.ts` |
+| 12 | Pen Path Reconstruction | `src/engine/PenPathReconstructor.ts` |
+| 13 | Live Statistics | `src/engine/LiveStatistics.ts` |
+| 14 | Analytics Dashboard | `src/components/Analytics.tsx` |
 
 Orchestration lives in `src/engine/PenMotionPipeline.ts`; camera overlays are drawn by
 `src/engine/CameraRenderer.ts`.
 
-### AI model
+### AI models
+
+#### EN — `char_cnn.onnx` (Latin + digits)
 
 - **File:** `public/models/char_cnn.onnx` (not committed; fetched by a script with SHA-256 verification)
 - **Architecture:** small CNN, about 600,000 parameters, trained on rendered fonts and fine-tuned on EMNIST
@@ -117,30 +152,57 @@ Orchestration lives in `src/engine/PenMotionPipeline.ts`; camera overlays are dr
 - **License:** MIT (Copyright © 2026 pulbhaba)
 - **Source:** <https://github.com/pulbhaba/handwriting-ocr/releases/tag/v0.1.0>
 
+#### RU — `cyr_cnn` (Cyrillic)
+
+- **Weights:** embedded in the bundle as int8 (34,512 weight bytes, 8 base64 parts in
+  `src/engine/cyrillic/weights-p0.ts` … `weights-p7.ts`, combined by the four
+  `weights-*.ts` shims); no network request is needed for RU recognition.
+- **Architecture:** `conv3x3(1→16) → ReLU → maxpool2 → conv3x3(16→32) → ReLU → maxpool2 →
+  conv3x3(32→32) → ReLU → maxpool2 → fc(288→64) → ReLU → fc(64→33)`, about 34,700
+  parameters. Symmetric per-output-channel int8 quantization.
+- **Classes:** 33 uppercase Cyrillic letters `А Б В Г Д Е Ё Ж З И Й К Л М Н О П Р С Т У Ф
+  Х Ц Ч Ш Щ Ъ Ы Ь Э Ю Я` (order in `src/engine/cyrillic/cyrillicMeta.ts`).
+- **Training:** `scripts/train-cyrillic.py` on the CoMNIST Cyrillic archive
+  (15,480 images, 90 / 10 stratified split, 26 epochs, random affine plus random stroke
+  thickening and brightness augmentation). Measured on the held-out validation split:
+  **95.51 %** float accuracy, **95.44 %** after int8 quantization. Per-class validation
+  accuracy is stored in `eval.txt` during training.
+- **Input:** the same rasterized 28×28 white-on-black glyph as the EN model, with
+  aspect-corrected coordinates.
+- **Runtime:** pure TypeScript inference in the page (no ONNX Runtime dependency), a few
+  milliseconds per letter.
+- **License:** model weights are a derivative of CoMNIST, **CC BY-SA 4.0**
+  (<https://github.com/GregVial/CoMNIST>); see `THIRD_PARTY_NOTICES.md`.
+
 The character image is built from that character's captured strokes at high resolution
 (280×280), with round caps and a stroke width matching EMNIST, then downsampled
 280 → 56 → 28. This is image-based recognition, not trajectory classification: the model
 sees the segmented glyph, not the raw motion. The current-letter panel uses the raw
 motion trace for its color-coded visualization.
 
-Only the pinned ONNX Runtime WASM binary is fetched from jsDelivr. The model weights and
-the MediaPipe hand model are served from this site. Inference happens locally in your
-browser; video frames never leave the device.
+Only the pinned ONNX Runtime WASM binary is fetched from jsDelivr. The English model
+weights and the MediaPipe hand model are served from this site. The Cyrillic weights are
+part of the JavaScript bundle. Inference happens locally in your browser; video frames
+never leave the device.
 
 ---
 
 ## Interface
 
-1. **Top bar** — START, PAUSE/RESUME, STOP, RESET, camera selector, AI status chip
-   (`LOADING`, `READY`, `PROCESSING`, `ERROR`) and tracking chip (hand / pen / lost).
-2. **Camera Tracking** — live camera with the skeleton, pen overlay, ink trail and tip
-   reticle. The right-hand **PEN MOTION READER** panel shows TIME, SPEED, CONTACT, LIFT,
-   TIP X, TIP Y, TILT, AZIMUTH, LETTERS and HAND.
-3. **Decoded Handwriting** — ruled paper, blue handwritten-style font, red position caret,
-   per-letter progress segments, click-to-correct editor.
-4. **Recovered Pen Path** — ruled paper with the real stroke path; pen-up creates a gap.
-5. **Live Analytics** — CURRENT LETTER trace, LAST LETTER READ with top-3 probabilities
-   and three live graphs: PEN LIFT (0–8 mm), TIP SPEED (0–160 mm/s), HAND MOTION
+1. **Top bar** — START, PAUSE/RESUME, STOP, RESET, camera selector, **EN / РУ** alphabet
+   switch, AI status chip (`LOADING`, `READY`, `PROCESSING`, `ERROR`) and tracking chip
+   (`HAND DETECTED` / `PEN DETECTED` / `TRACKING LOST`).
+2. **Camera Tracking** — live camera with the skeleton, ink trail, tip reticle and, only
+   when the pen is actually detected, the blue pen body overlay. The right-hand
+   **PEN MOTION READER** panel shows TIME, SPEED, CONTACT, LIFT, TIP X, TIP Y, TILT,
+   AZIMUTH, LETTERS and HAND.
+3. **Writing Paper** — ruled paper with the live pen ink (what the person wrote). It
+   contains no decoded characters.
+4. **Recovered Pen Path** — ruled paper with the technical stroke path; pen-up creates a
+   gap.
+5. **Live Analytics** — CURRENT LETTER (motion trace + the recognized letter), LAST
+   LETTER READ (large recognized letter, click to correct, top-3 probabilities) and
+   three live graphs: PEN LIFT (0–8 mm), TIP SPEED (0–160 mm/s), HAND MOTION
    (0–24 px/frame).
 
 ### Controls
@@ -151,9 +213,11 @@ browser; video frames never leave the device.
 - **RESET** / **CLEAR** — clears letters, strokes, graphs, timers and the active session.
 - **Camera selector** — choose any video input; switching while running restarts the
   stream and keeps the decoded results.
+- **EN / РУ** — choose the recognition alphabet (Latin + digits or Cyrillic letters).
 - **AI / TRACK chips** — show engine state; error banners offer **RETRY AI** and
   **RETRY VISION**.
-- **Letter click** — opens a compact editor for that character (Enter saves, Esc cancels).
+- **Last letter click** — opens a compact editor in the LAST LETTER READ panel
+  (Enter saves, Esc cancels).
 
 ---
 
@@ -202,7 +266,9 @@ npm run typecheck
 
 Model binaries are intentionally excluded from Git. The build workflow downloads and
 verifies them on every run; the deployed GitHub Pages site serves them from its own
-origin.
+origin. The Cyrillic model weights are small enough to live in the source tree
+(`src/engine/cyrillic/`). `scripts/train-cyrillic.py` is an offline development tool for
+retraining them (Python, PyTorch, Pillow, numpy); the app itself never runs Python.
 
 ---
 
@@ -260,58 +326,91 @@ artifact upload on every push to `main`.
 ### Manual camera test
 
 1. Open the live site on a device with a camera and press **START CAMERA**; allow access.
-2. Hold a colored pen (blue, purple, pink, red, etc.) in a writing grip above a sheet of
-   white paper. Both the hand and the pen tip must be in view.
-3. Confirm the hand skeleton follows the hand, the pen overlay sits on the pen, and the
-   reticle is at the writing tip. `HAND` must show `DETECTED`; with a colored pen the
-   tracking chip shows `PEN DETECTED`.
+2. Hold a pen in a writing grip above a sheet of white paper. Both the hand and the pen
+   tip must be in view. Test a coloured pen (blue, purple, pink, red, green), a black or
+   grey pen, and preferably a silver/white one on a darker surface.
+3. Confirm the hand skeleton follows the hand and the reticle sits at the writing tip.
+   With the pen in view, the chip must show `PEN DETECTED` and the translucent blue pen
+   body must lie on the real pen. Move the pen out of view or cover it: the blue overlay
+   must disappear, only the skeleton/reticle remain, and the chip must show
+   `HAND DETECTED`.
 4. Write **H**, **e**, **l**, **l**, **o** slowly, one character at a time, leaving a
-   small gap and lifting the pen between characters. For multi-stroke letters such as
-   **t** and **i**, keep the cross-bar/dot within about 0.7 s of the main stroke.
-5. Check that each character gets its own `#NN` entry and progress segment, that
-   recognition results append in writing order, and that `LETTERS` increments.
-6. Check the last-letter panel: the large character matches the top row, and the three
-   alternative rows show real softmax percentages.
+   small gap and lifting the pen between characters. The **WRITING PAPER** sheet must
+   show only the real ink strokes; it must not show typed/decoded letters. The
+   recognized letter appears in **CURRENT LETTER** and **LAST LETTER READ** at the
+   bottom. For multi-stroke letters such as **t** and **i**, keep the cross-bar/dot
+   within about 0.7 s of the main stroke.
+5. Check that `LETTERS` increments, each character gets its own `#NN` entry, and the
+   last-letter panel shows the top-3 softmax percentages.
+6. Press **РУ**, write Cyrillic letters such as **О**, **П**, **И**, **Ш** one at a time.
+   The bottom panels must show Cyrillic letters from the RU model. Press **EN** to return
+   to Latin/digits.
 7. Check the graphs move with `LIFT`, `SPEED` and hand movement; when no hand is visible
    the values show `n/a` and the graphs stop.
-8. Click a decoded letter, type the correct character, press Enter; the text and its
-   segment marker update, and the last-letter panel marks the manual correction.
+8. Click the large letter in **LAST LETTER READ**, type the correct character, press
+   Enter; the letter, alternatives and `MANUAL CORRECTION` label update. Press **Esc**
+   to cancel.
 9. Press **PAUSE**, confirm processing stops while the camera stays on; press **RESUME**.
    Press **STOP**, then **START** again. Press **RESET** and confirm everything clears.
-10. Repeat on a phone/narrow window: the layout must stack and remain readable.
+10. Repeat on a phone/narrow window: the controls must wrap, the EN / РУ switch must be
+    visible, and the layout must stack and remain readable without horizontal page
+    overflow.
 
 ### Test results
 
-The deployed GitHub Pages build was exercised in a headless browser during development:
+The build was exercised in a headless cloud browser during development. Where a camera
+was needed, a **test-only synthetic camera stream** (a still photo of a hand holding a
+pen, translated to draw one glyph) was injected through `getUserMedia`; the product
+itself contains no recorded video, fake camera source, demo letters or synthetic graph
+data.
 
-- **Load and models:** the page, styles, fonts, `hand_landmarker.task`, `char_cnn.onnx`
-  and the pinned runtime files returned HTTP 200; the AI chip reached `AI READY` with no
-  console errors.
-- **Camera error path:** with no camera device, START showed "Camera unavailable — No
-  camera was found" with RETRY CAMERA, and the rest of the page stayed usable.
-- **MediaPipe and tracking:** a test-only synthetic camera stream playing a still photo
-  of a hand holding a blue pen produced a 21-point skeleton, a tip reticle,
-  `HAND DETECTED`, `CONTACT: DOWN`, and live TIME, SPEED, LIFT, TIP X, TIP Y, TILT and
-  AZIMUTH values. (The pen body was not isolated, so the documented landmark fallback
-  drew the reticle and dashed axis.)
-- **End-to-end single character:** moving that test stream along one continuous
-  L-shaped path (down, then right) produced one stroke, one character `#01`, a real
-  model result of `L 97%` with alternatives `l 1%` and `h 1%`, the blue “L” on the decoded
-  paper, the recovered pen path, and populated lift, tip-speed and hand-motion graphs.
-  This ran through the deployed production bundle with the real weights.
-- **Real model output:** a browser-side run of the same `char_cnn.onnx` weights and
-  preprocessing on line-drawn glyphs returned H 67.9%, L 97.8%, T 73.4%, X 98.3% and
-  7 80.5% (top-1), at 2–6 ms per inference.
-- **Controls:** PAUSE (label changes to RESUME, processing holds), RESUME, STOP (returns
-  to idle and releases camera tracks) and RESET (clears counters) were exercised.
+- **Model load and idle page:** the page, styles, fonts, `hand_landmarker.task`,
+  `char_cnn.onnx` and the pinned runtime files loaded with no console errors; the AI
+  chip reached `AI READY`. The embedded Cyrillic weights are part of the bundle.
+- **Camera error path (earlier run):** with no camera device, START showed "Camera
+  unavailable — No camera was found" with RETRY CAMERA, and the rest of the page stayed
+  usable.
+- **Pen detection, blue pen:** with the still test photo of a hand holding a blue pen,
+  the new detector reported `PEN DETECTED` with `CONTACT: DOWN` and drew the blue pen
+  body overlay over the barrel. Before the pen was detected, the same page showed only
+  the skeleton and reticle with `HAND DETECTED` and no blue pen overlay.
+- **Pen detection, black pen:** a second still test photo of a hand holding a plain
+  matte black pen on white paper also produced `PEN DETECTED`, `CONTACT: DOWN` and a
+  blue highlight on the black barrel (dark neutral cue). This was tested only on a
+  still image.
+- **EN end-to-end:** moving the blue-pen test stream along one continuous L-shaped path
+  produced one stroke, one character `#01`, a real model result of `L` (top-1; 97 %
+  before the aspect correction, 78–81 % after the isotropic geometry fix) with
+  alternatives `h` and `l`, ink on the Writing Paper, the recovered pen path, and
+  populated lift, tip-speed and hand-motion graphs. The Writing Paper DOM contains no
+  decoded text (the old `.decoded-line` element is gone); `CURRENT LETTER` and
+  `LAST LETTER READ` show `L`.
+- **RU end-to-end:** with **РУ** selected, moving the same stream along a slow elliptical
+  path (one stroke, roughly one full turn) produced the result `О 98 %`, alternatives
+  `С <1 %` and `Ф <1 %`, and `LETTERS 1/1`. The ellipse was drawn round on the paper
+  and in the current-letter trace, which confirms the aspect correction. Before the
+  aspect correction the same ellipse was misread as `В 57 %`.
+- **Cyrillic model validation:** the trained CNN reached 95.51 % float and 95.44 %
+  int8 accuracy on a held-out 10 % split of CoMNIST (33 classes); per-class scores were
+  88.9 %–100 %.
+- **Correction UI:** clicking the large `L` in LAST LETTER READ opened the editor
+  pre-filled with `L` and focused the input; Esc closed it.
+- **Layout:** at 1440 × 900, 1024 × 768 and 390 × 844 the page had no horizontal
+  overflow. The phone control row wraps onto a second line with the camera selector and
+  the EN / РУ switch visible. The phone result layout shows Writing Paper ink, the
+  CURRENT LETTER trace (with the letter), LAST LETTER READ and all three graphs without
+  clipping.
+- **Controls (earlier run):** PAUSE (label changes to RESUME, processing holds), RESUME,
+  STOP (returns to idle and releases camera tracks) and RESET (clears counters) were
+  exercised. START from idle and RESET were exercised again in this round.
 
-Not verified here: a physical webcam feed, a human hand writing “Hello” in real time,
-multi-stroke timing at normal frame rates, lighting variations, and FPS on real GPU
-hardware. The headless cloud browser uses software rendering and ran hand tracking at
-about 3 fps; that number is not representative of a desktop or phone with a working GPU.
-Run the manual camera test above on the target device. The application itself contains no
-recorded video, fake camera source, demo letters or synthetic graph data; the synthetic
-stream existed only in the temporary browser test harness.
+Not verified here: a physical webcam feed, a human hand writing real letters on real
+paper, multi-stroke timing at normal frame rates, lighting variations, camera switching
+on real devices and FPS on real GPU hardware. The neutral/light pen cues were verified
+only with a still image (dark cue); the light and green/magenta colour cues were not
+tested with real pens. The headless cloud browser uses software rendering and ran hand
+tracking at about 3 fps; that number is not representative of a desktop or phone with
+a working GPU. Run the manual camera test above on the target device.
 
 ---
 
@@ -322,16 +421,28 @@ stream existed only in the temporary browser test harness.
   be wrong in poor light, with dark/wooden surfaces, or when the hand covers the paper.
   `LIFT` is an estimate based on the tip's height change and the hand's pixel size, not a
   measured distance.
-- **Pen body detection is color-based.** The image detector looks for saturated cool hues
-  (cyan, blue, violet, magenta) and red/pink ink. A black, grey, green or wooden pen will
-  not produce a body overlay; the app falls back to the hand-derived pen axis, shows
-  `HAND DETECTED` instead of `PEN DETECTED`, and draws a dashed guide. Red/pink detection
-  can be confused with similarly colored background objects near the hand.
-- **Isolated characters, not cursive lines.** The model was trained on single isolated
+- **Pen body detection is still heuristic.** Colour, darkness and brightness cues cover
+  many pens, but a pen that matches the paper or background, a very thin pen, a wooden
+  pencil, heavy motion blur or a hand covering most of the barrel can make detection
+  fail. In that case the blue overlay is not drawn (by design), the chip shows
+  `HAND DETECTED`, and the tip still follows the hand-derived estimate near the pinch.
+  Reflections or strongly patterned backgrounds can occasionally produce a false pen
+  detection. Close-up lenses and very small pens may fall below the size checks.
+- **Writing tip vs. visible pen body.** When fingers hide the nib, the image detector
+  finds the visible barrel and the tip is blended with the pinch geometry. Long uncoloured
+  nibs or unusual grips can shift the estimated tip by a small amount.
+- **Isolated characters, not cursive lines.** Both models were trained on single isolated
   characters. Connected cursive words are not split reliably. Write with a short gap and
   a pen lift between characters. Characters written without a lift may be merged or split
   incorrectly.
-- **Case and look-alike ambiguity.** `char_cnn.onnx` has 62 classes, but without language
+- **Cyrillic model scope.** The RU model recognizes **uppercase block Cyrillic letters
+  only** (`А-Я`, `Ё`) and was trained on CoMNIST, a crowd-sourced touch-screen letter
+  set (plus augmentation). Lowercase Cyrillic, cursive forms and digits in RU mode are
+  not covered; switch to EN for digits. Without language context look-alike letters can
+  be confused (`Ш/Щ`, `Ь/Ы/Ъ`, `И/Й`, `Е/Ё`, `З/Э`, `П/Л`, `О/С`). There is no automatic
+  language detection: the EN / РУ switch is manual and applies to newly recognized
+  letters (existing letters keep their result).
+- **Latin model ambiguity.** `char_cnn.onnx` has 62 classes, but without language
   context it can confuse `O/0`, `l/1/I`, `S/s`, `Z/2`, `U/u` and similar pairs. The top-3
   list shows the uncertainty honestly. There is no language model or dictionary.
 - **Multi-stroke timing.** Strokes of one character must be completed within the merge
@@ -343,9 +454,12 @@ stream existed only in the temporary browser test harness.
 - **Page millimetres are estimated.** `TIP X/Y`, `LIFT` and `SPEED` use a 210 × 148 mm
   display mapping plus hand-scale calibration. Treat them as relative measurements unless
   calibrated for your camera and paper.
-- **Frame sample resolution.** Pen color segmentation and paper detection run on a
-  downscaled frame (long side 192 px) for speed; very thin or low-contrast pens may be
-  missed.
+- **Frame sample resolution.** Pen colour/neutral segmentation and paper detection run on
+  a downscaled frame (long side 320 px) for speed; very thin or low-contrast pens may be
+  missed. Hand landmarks come from MediaPipe on the full camera frame.
+- **Aspect correction uses the camera viewport.** If the layout is resized between the
+  capture of a character's strokes and its idle finalize, the aspect used for that
+  character may be slightly off.
 - **Inference runs on the main thread.** Characters are processed one at a time through a
   queue, so the UI is not flooded, but a slow device can show a brief pause per letter.
   Hand tracking itself may use the GPU delegate.
@@ -360,29 +474,36 @@ stream existed only in the temporary browser test harness.
 ├── public/
 │   ├── favicon.svg
 │   └── models/                       # model binaries fetched by script (git-ignored)
-├── scripts/fetch-assets.mjs          # pinned downloads + SHA-256 verification
+├── scripts/
+│   ├── fetch-assets.mjs              # pinned downloads + SHA-256 verification
+│   └── train-cyrillic.py             # offline training of the RU CNN (not used at runtime)
 ├── src/
 │   ├── components/
-│   │   ├── Analytics.tsx             # current letter, last letter, three graphs
+│   │   ├── Analytics.tsx             # current letter, last letter + correction, three graphs
 │   │   ├── CameraStage.tsx           # camera viewport, overlays, telemetry
-│   │   ├── HandwritingPanels.tsx     # decoded paper, inline edit, recovered path
-│   │   ├── TopBar.tsx                # controls and status chips
+│   │   ├── HandwritingPanels.tsx     # writing paper (real ink), recovered path
+│   │   ├── TopBar.tsx                # controls, camera selector, EN / РУ switch, status chips
 │   │   └── icons.tsx
 │   ├── engine/
 │   │   ├── CameraEngine.ts
-│   │   ├── CameraRenderer.ts
+│   │   ├── CameraRenderer.ts         # skeleton, pen overlay (only when detected), reticle
 │   │   ├── CharacterRecognizer.ts
 │   │   ├── CharacterSegmenter.ts
 │   │   ├── ContactDetector.ts
 │   │   ├── HandDetectionEngine.ts
 │   │   ├── HandwritingAIEngine.ts
 │   │   ├── LiveStatistics.ts
-│   │   ├── PenDetectionEngine.ts
+│   │   ├── PenDetectionEngine.ts     # colour / dark / light pen cues
 │   │   ├── PenMotionPipeline.ts
-│   │   ├── PenPathReconstructor.ts
+│   │   ├── PenPathReconstructor.ts   # writing paper + recovered path renderers
 │   │   ├── PenTipTracker.ts
 │   │   ├── StrokeTracker.ts
 │   │   ├── SurfaceDetector.ts
+│   │   ├── cyrillic/
+│   │   │   ├── cyrillicModel.ts      # int8 CNN forward pass (TypeScript)
+│   │   │   ├── cyrillicMeta.ts       # alphabet, scales, biases
+│   │   │   ├── weights-0.ts … weights-3.ts  # chunk shims
+│   │   │   └── weights-p0.ts … weights-p7.ts  # base64 int8 weights
 │   │   ├── geometry.ts
 │   │   ├── initialSnapshot.ts
 │   │   └── view.ts
@@ -417,11 +538,15 @@ stream existed only in the temporary browser test harness.
 ## Credits and license
 
 - Nano Opus code and documentation: MIT, see [LICENSE](LICENSE).
-- Handwriting model: `char_cnn.onnx` by
+- Handwriting model (EN): `char_cnn.onnx` by
   [pulbhaba](https://github.com/pulbhaba/handwriting-ocr), MIT.
+- Cyrillic model (RU): trained for this project on
+  [CoMNIST](https://github.com/GregVial/CoMNIST) by Greg Vial; CoMNIST and the derived
+  model weights are **CC BY-SA 4.0**.
 - Hand landmarks: [MediaPipe](https://github.com/google-ai-edge/mediapipe), Apache-2.0.
 - Inference runtime: [ONNX Runtime](https://github.com/microsoft/onnxruntime), MIT.
-- Fonts: Caveat, IBM Plex Mono and IBM Plex Sans, SIL Open Font License 1.1.
-- Dataset: EMNIST, Cohen et al., NIST Special Database 19.
+- Fonts: Caveat (Latin and Cyrillic subsets), IBM Plex Mono and IBM Plex Sans, SIL Open
+  Font License 1.1.
+- Dataset (EN): EMNIST, Cohen et al., NIST Special Database 19.
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for versions, links and checksums.

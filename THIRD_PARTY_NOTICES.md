@@ -14,6 +14,23 @@ No paid API, API key or server-side inference service is used.
 - Reported accuracy by the author: 86.0% exact on 20,000 unseen EMNIST test
   images (89.5% with look-alike pairs such as `o/O` merged).
 
+## Cyrillic CNN — `cyr_cnn` (embedded weights)
+
+- Dataset and source: [CoMNIST](https://github.com/GregVial/CoMNIST) by Greg Vial
+- Dataset archive used for training:
+  `https://github.com/GregVial/CoMNIST/raw/master/images/Cyrillic.zip`
+  (15,480 images, 33 Cyrillic letter folders, all letters except Latin `I`)
+- Dataset license: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- Model: small CNN (conv16 / conv32 / conv32 / fc64 / fc33, 34,689
+  parameters) trained by `scripts/train-cyrillic.py` in this repository, then
+  quantized to int8 (34,512 weight bytes) and embedded as TypeScript/base64 in
+  `src/engine/cyrillic/`. The weights are a derivative work of CoMNIST and are
+  distributed under **CC BY-SA 4.0**. The inference code in this repository is MIT.
+- Validation accuracy on a held-out 10% split of CoMNIST: 95.51% float, 95.44%
+  int8. Training used random affine transforms, random stroke thickening and
+  brightness jitter as the only augmentation; no external data.
+- Classes: `А Б В Г Д Е Ё Ж З И Й К Л М Н О П Р С Т У Ф Х Ц Ч Ш Щ Ъ Ы Ь Э Ю Я`.
+
 ## MediaPipe Tasks Vision — Hand Landmarker
 
 - Project: [google-ai-edge/mediapipe](https://github.com/google-ai-edge/mediapipe)
@@ -35,7 +52,8 @@ No paid API, API key or server-side inference service is used.
 
 ## Fonts
 
-- Caveat Variable — SIL Open Font License 1.1 (via `@fontsource-variable/caveat`)
+- Caveat Variable (Latin, Latin Extended, Cyrillic and Cyrillic Extended subsets) —
+  SIL Open Font License 1.1 (via `@fontsource-variable/caveat`)
 - IBM Plex Mono — SIL Open Font License 1.1 (via `@fontsource/ibm-plex-mono`)
 - IBM Plex Sans — SIL Open Font License 1.1 (via `@fontsource/ibm-plex-sans`)
 

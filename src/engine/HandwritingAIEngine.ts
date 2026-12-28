@@ -1,10 +1,19 @@
 import * as ort from 'onnxruntime-web/wasm';
-import type { AiStatus, Alternative, BBox, Stroke } from '../types';
+import type { AiStatus, Alternative, BBox, HandLanguage, Stroke } from '../types';
 import { clamp } from './geometry';
+import {
+  CYRILLIC_CLASSES,
+  CYRILLIC_MODEL_NAME,
+  classifyCyrillic,
+} from './cyrillic/cyrillicModel';
 
 export const MODEL_CLASSES =
   '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 export const MODEL_NAME = 'char_cnn.onnx · EMNIST CNN · 62 classes';
+export const MODEL_NAMES: Record<HandLanguage, string> = {
+  en: MODEL_NAME,
+  ru: CYRILLIC_MODEL_NAME,
+};
 export const MODEL_URL_PATH = 'models/char_cnn.onnx';
 const ORT_VERSION = '1.31.1';
 const ORT_WASM_CDN = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/`;
@@ -25,15 +34,20 @@ export interface RecognitionResult {
 type StatusListener = (status: AiStatus, error: string | null) => void;
 
 /**
- * Handwriting AI Engine: runs the open-weights char_cnn.onnx model locally with
- * ONNX Runtime Web (WASM). It rasterizes one segmented character (all strokes
- * in that character) into a 28×28 white-on-black tensor and returns the real
- * softmax top-3. The weights are served from this site; only the pinned
- * runtime WASM binary is loaded from jsDelivr.
+ * Handwriting AI Engine: runs two local character classifiers and routes each
+ * segmented glyph to the active alphabet:
+ *   • EN — the open-weights char_cnn.onnx (EMNIST CNN, 62 classes: 0-9, A-Z,
+ *     a-z) with ONNX Runtime Web (WASM);
+ *   • RU — an embedded CNN trained on CoMNIST (33 Cyrillic letters А-Я, Ё),
+ *     int8-quantized and executed in TypeScript, no network request needed.
+ * Both receive the same rasterized 28×28 white-on-black glyph and return real
+ * softmax top-3 alternatives. The weights are served from this site; only the
+ * pinned ONNX Runtime WASM binary is loaded from jsDelivr.
  */
 export class HandwritingAIEngine {
   status: AiStatus = 'LOADING';
   lastError: string | null = null;
+  language: HandLanguage = 'en';
   private session: ort.InferenceSession | null = null;
   private initPromise: Promise<void> | null = null;
   private onStatus: StatusListener;
@@ -66,21 +80,37 @@ export class HandwritingAIEngine {
     this.onStatus(status, error);
   }
 
+  /** Switch the recognition alphabet. The Cyrillic model is always ready. */
+  setLanguage(language: HandLanguage): void {
+    if (this.language === language) return;
+    this.language = language;
+    if (this.status === 'PROCESSING') return;
+    if (language === 'ru') {
+      this.setStatus('READY', null);
+      return;
+    }
+    if (this.session) this.setStatus('READY', null);
+    else if (this.status === 'READY') this.setStatus('ERROR', this.lastError ?? 'AI model is not ready.');
+    // LOADING / ERROR of the English model stays as it is.
+  }
+
   async init(force = false): Promise<void> {
     if (force) {
       this.release();
     }
     if (this.session) {
-      if (this.status !== 'PROCESSING') this.setStatus('READY');
+      if (this.status !== 'PROCESSING' && this.language === 'en') this.setStatus('READY');
       return;
     }
     if (!this.initPromise) {
-      if (this.status !== 'LOADING' || this.lastError) this.setStatus('LOADING');
-      else this.setStatus('LOADING');
+      this.setStatus('LOADING');
       this.initPromise = this.create().catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         this.initPromise = null;
-        this.setStatus('ERROR', message);
+        // The Cyrillic model does not depend on ONNX Runtime: when it is the
+        // active alphabet, keep it usable even if the English model failed.
+        if (this.language === 'ru') this.setStatus('READY', message);
+        else this.setStatus('ERROR', message);
         throw new Error(message);
       });
     }
@@ -121,10 +151,15 @@ export class HandwritingAIEngine {
       throw new Error('The model graph does not match the expected image → logits interface.');
     }
     this.session = session;
-    this.setStatus('READY');
+    if (this.language === 'en') this.setStatus('READY', null);
   }
 
-  private rasterize(strokes: Stroke[], bbox: BBox): Float32Array {
+  private rasterize(strokes: Stroke[], bbox: BBox, aspect: number): Float32Array {
+    // Strokes are stored in display-normalized space: x spans the camera
+    // width, y spans the camera height. Multiply x by the viewport aspect so
+    // both axes use the same unit; otherwise round letters on a wide screen
+    // would be rasterized as tall narrow shapes and misread.
+    const aspectX = clamp(aspect, 0.2, 6);
     const ctx = this.hiCtx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#000000';
@@ -137,18 +172,19 @@ export class HandwritingAIEngine {
 
     // Fit the longest character side to 24/28 of the input (232 px at 280),
     // centred, exactly like the model's EMNIST-style preprocessing.
-    const dim = Math.max(bbox.width, bbox.height, 0.006);
+    const width = bbox.width * aspectX;
+    const dim = Math.max(width, bbox.height, 0.006);
     const scale = GLYPH_BOX / dim;
-    const offsetX = HI / 2 - ((bbox.minX + bbox.maxX) / 2) * scale;
+    const offsetX = HI / 2 - ((bbox.minX + bbox.maxX) / 2) * aspectX * scale;
     const offsetY = HI / 2 - ((bbox.minY + bbox.maxY) / 2) * scale;
 
     for (const stroke of strokes) {
       const pts = stroke.points.map((p) => ({
-        x: p.x * scale + offsetX,
+        x: p.x * aspectX * scale + offsetX,
         y: p.y * scale + offsetY,
       }));
       if (pts.length === 0) continue;
-      const tiny = stroke.bbox.width * scale < STROKE_WIDTH * 0.4 && stroke.bbox.height * scale < STROKE_WIDTH * 0.4;
+      const tiny = stroke.bbox.width * aspectX * scale < STROKE_WIDTH * 0.4 && stroke.bbox.height * scale < STROKE_WIDTH * 0.4;
       if (pts.length === 1 || tiny) {
         const p = pts[Math.floor(pts.length / 2)];
         ctx.beginPath();
@@ -191,21 +227,30 @@ export class HandwritingAIEngine {
     return out;
   }
 
-  async recognize(strokes: Stroke[], bbox: BBox): Promise<RecognitionResult> {
-    if (!this.session) await this.init();
-    const session = this.session;
-    if (!session) throw new Error('AI model is not ready.');
+  async recognize(strokes: Stroke[], bbox: BBox, aspect = 1): Promise<RecognitionResult> {
+    const language = this.language;
+    if (language === 'en' && !this.session) await this.init();
     this.setStatus('PROCESSING');
     try {
-      const input = this.rasterize(strokes, bbox);
-      const tensor = new ort.Tensor('float32', input, [1, 1, LO, LO]);
+      const input = this.rasterize(strokes, bbox, aspect);
       const started = performance.now();
-      const outputs = await session.run({ image: tensor });
+      let logits: Float32Array;
+      let classes: string;
+      if (language === 'ru') {
+        logits = classifyCyrillic(input);
+        classes = CYRILLIC_CLASSES;
+      } else {
+        const session = this.session;
+        if (!session) throw new Error('AI model is not ready.');
+        const tensor = new ort.Tensor('float32', input, [1, 1, LO, LO]);
+        const outputs = await session.run({ image: tensor });
+        const logitsTensor = outputs.logits ?? outputs[Object.keys(outputs)[0]];
+        if (!logitsTensor) throw new Error('The model returned no output tensor.');
+        logits = logitsTensor.data as Float32Array;
+        classes = MODEL_CLASSES;
+      }
       const inferenceMs = performance.now() - started;
-      const logitsTensor = outputs.logits ?? outputs[Object.keys(outputs)[0]];
-      if (!logitsTensor) throw new Error('The model returned no output tensor.');
-      const logits = logitsTensor.data as Float32Array;
-      if (logits.length !== MODEL_CLASSES.length) {
+      if (logits.length !== classes.length) {
         throw new Error(`Unexpected model output size: ${logits.length}.`);
       }
 
@@ -221,12 +266,12 @@ export class HandwritingAIEngine {
       }
       for (let i = 0; i < probs.length; i++) probs[i] /= sum;
 
-      const order = Array.from({ length: MODEL_CLASSES.length }, (_, i) => i).sort(
+      const order = Array.from({ length: classes.length }, (_, i) => i).sort(
         (a, b) => probs[b] - probs[a],
       );
       const top = order.slice(0, 3);
       const alternatives: Alternative[] = top.map((idx, rank) => ({
-        char: MODEL_CLASSES[idx],
+        char: classes[idx],
         probability: probs[idx],
         rank: rank + 1,
       }));
@@ -237,7 +282,7 @@ export class HandwritingAIEngine {
         inferenceMs,
       };
     } finally {
-      if (this.session) this.setStatus('READY');
+      if (this.language === 'ru' || this.session) this.setStatus('READY');
     }
   }
 

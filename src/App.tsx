@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Analytics } from './components/Analytics';
 import { CameraStage } from './components/CameraStage';
-import { HandwritingPanels, type EditState } from './components/HandwritingPanels';
+import { HandwritingPanels } from './components/HandwritingPanels';
 import { TopBar } from './components/TopBar';
-import type { CharSlot } from './types';
+import type { CharSlot, EditState } from './types';
 import { usePenMotion } from './hooks/usePenMotion';
 
 export default function App() {
@@ -42,14 +42,16 @@ export default function App() {
           snapshot={snapshot}
           getStrokes={getStrokes}
           getActiveStroke={getActiveStroke}
+          onClear={actions.reset}
+        />
+        <Analytics
+          snapshot={snapshot}
           editing={editing}
           onStartEdit={startEdit}
           onEditValue={(value) => setEditing((prev) => (prev ? { ...prev, value } : prev))}
           onSaveEdit={saveEdit}
           onCancelEdit={cancelEdit}
-          onClear={actions.reset}
         />
-        <Analytics snapshot={snapshot} />
       </main>
     </div>
   );

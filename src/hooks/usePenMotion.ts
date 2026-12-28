@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { createInitialSnapshot } from '../engine/initialSnapshot';
 import { PenMotionPipeline } from '../engine/PenMotionPipeline';
-import type { Snapshot, Stroke } from '../types';
+import type { HandLanguage, Snapshot, Stroke } from '../types';
 
 const NO_STROKES: Stroke[] = [];
 
@@ -15,6 +15,7 @@ export interface PenMotionActions {
   retryAI: () => void;
   retryVision: () => void;
   correctSlot: (id: number, text: string) => boolean;
+  setLanguage: (language: HandLanguage) => void;
 }
 
 export interface PenMotionApi {
@@ -68,6 +69,9 @@ export function usePenMotion(): PenMotionApi {
   const correctSlot = useCallback((id: number, text: string): boolean => {
     return pipelineRef.current?.correctSlot(id, text) ?? false;
   }, []);
+  const setLanguage = useCallback((language: HandLanguage) => {
+    pipelineRef.current?.setLanguage(language);
+  }, []);
   const getStrokes = useCallback((): Stroke[] => {
     return pipelineRef.current?.getStrokes() ?? NO_STROKES;
   }, []);
@@ -88,6 +92,7 @@ export function usePenMotion(): PenMotionApi {
       retryAI,
       retryVision,
       correctSlot,
+      setLanguage,
     },
     getStrokes,
     getActiveStroke,
